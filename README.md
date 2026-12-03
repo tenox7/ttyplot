@@ -51,6 +51,12 @@ alternatively [download](https://packages.debian.org/sid/ttyplot) | [tracker](ht
 emerge -av app-admin/ttyplot
 ```
 
+### openSUSE
+
+```
+zypper install ttyplot
+```
+
 ### macOS
 
 ```
