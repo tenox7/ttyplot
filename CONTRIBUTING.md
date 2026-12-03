@@ -41,3 +41,9 @@ $ sudo apt-get update
 $ sudo apt-get install --no-install-recommends -V \
     python3-venv
 ```
+
+On openSUSE, `python3 -m venv` is included in the `python3` package:
+
+```console
+$ sudo zypper install python3
+```
