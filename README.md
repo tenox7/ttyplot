@@ -78,7 +78,7 @@ pkg install ttyplot
 
 ### misc
 
-for other platforms see [releases tab](https://github.com/tenox7/ttyplot/releases), also [older versions](https://github.com/tenox7/ttyplot/releases/tag/1.4)
+binaries for Linux, macOS, FreeBSD, NetBSD and OpenBSD are on the [latest release](https://github.com/tenox7/ttyplot/releases/latest), also [older versions](https://github.com/tenox7/ttyplot/releases/tag/1.4)
 
 ## examples
 
