@@ -7,6 +7,10 @@ and a narrow-character curses.
 It keeps the simple, portable architecture of ttyplot 1.4/1.5.2 and back-ports the
 worthwhile features added in 1.6/1.7 that do **not** require modern APIs.
 
+![ttyplot ping](ttyplot-ping.png)
+
+![ttyplot two lines](ttyplot-snmp.png)
+
 ## What it deliberately does NOT use
 
 - no wide-character / UTF-8 curses (`ncursesw`, `cchar_t`, `setcchar`) — hence no
