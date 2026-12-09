@@ -112,7 +112,7 @@ static double values1[1024] = {0}, values2[1024] = {0};
 static int width = 0, height = 0, n = -1, v = 0, c = 0, rate = 0, two = 0,
            plotwidth = WIDTH_MIN - WIDTH_MARGIN, plotheight = 0;
 static bool fake_clock = false;
-static int braille = 0;
+static int braille = 1;  // default mode; -a selects classic ASCII bars
 static int braille_fill = 0;
 static int block = 0;
 static int aa = 0;  // only settable when compiled with -DAALIB (see optstring)
@@ -126,24 +126,27 @@ static const char *verstring = "https://github.com/tenox7/ttyplot " VERSION_STR;
 static void usage(void) {
     printf(
         "Usage:\n"
-        "  ttyplot [-2] [-r] [-c plotchar] [-s scale] [-m max] [-M min] [-t title] [-u "
-        "unit]\n"
+        "  ttyplot [-2] [-a|-b|-B] [-f] [-r] [-c plotchar] [-s scale] [-m max]\n"
+        "          [-M min] [-t title] [-u unit]\n"
         "  ttyplot -h\n"
         "  ttyplot -v\n"
         "\n"
-        "  -2 read two values and draw two plots, the second one is in reverse video\n"
-        "  -b braille line drawing mode (two lines distinguished by color)\n"
+        "  -2 read two values and draw two plots, the second one in a second color\n"
+        "     (in reverse video with -a)\n"
+        "  -b braille line drawing mode (default)\n"
         "  -B block elements drawing mode (quadrants), like -b\n"
+        "  -a ASCII mode: classic bars, the second plot in reverse video\n"
         "  -f fill area under the line in braille/block mode (line 1)\n"
 #ifdef AALIB
         "  -A (experimental) aalib ASCII-art line mode, two lines in color (-f fills "
         "line 1)\n"
 #endif
         "  -r rate of a counter (divide value by measured sample interval)\n"
-        "  -c character to use for plot line, eg @ # %% . etc\n"
-        "  -e character to use for error line when value exceeds hardmax (default: e)\n"
+        "  -c character to use for plot line, eg @ # %% . etc (implies -a)\n"
+        "  -e character to use for error line when value exceeds hardmax (default: e, "
+        "implies -a)\n"
         "  -E character to use for error symbol displayed when value is less than "
-        "hardmin (default: v)\n"
+        "hardmin (default: v, implies -a)\n"
         "  -s initial maximum value (can go above if data input has larger value)\n"
         "  -S initial minimum value (can go below if data input has smaller value)\n"
         "  -m maximum value, if exceeded draws error line (see -e), upper-limit of "
@@ -1076,9 +1079,11 @@ int main(int argc, char *argv[]) {
     int i;
     bool stdin_is_open = true;
     int cached_opterr;
-    const char *optstring = "2bBf" AA_OPT "rc:e:E:s:S:m:M:t:u:vhC:";
+    const char *optstring = "2abBf" AA_OPT "rc:e:E:s:S:m:M:t:u:vhC:";
     int show_ver;
     int show_usage;
+    bool mode_set = false;   // -a, -b, -B or -A given
+    bool chars_set = false;  // -c, -e or -E given: these only apply to ASCII mode
 
     // Initialize values to NAN, rather than 0, so that we know when not to
     // draw them
@@ -1149,15 +1154,26 @@ int main(int argc, char *argv[]) {
             case '2':
                 two = 1;
                 break;
+            // the last of -a, -b, -B and -A wins
+            case 'a':
+                braille = block = aa = 0;
+                mode_set = true;
+                break;
             case 'b':
                 braille = 1;
+                block = aa = 0;
+                mode_set = true;
                 break;
             case 'B':
                 block = 1;
+                braille = aa = 0;
+                mode_set = true;
                 break;
 #ifdef AALIB
             case 'A':
                 aa = 1;
+                braille = block = 0;
+                mode_set = true;
                 break;
 #endif
             case 'f':
@@ -1165,12 +1181,15 @@ int main(int argc, char *argv[]) {
                 break;
             case 'c':
                 mbtowc(&plotchar.chars[0], optarg, MB_CUR_MAX);
+                chars_set = true;
                 break;
             case 'e':
                 mbtowc(&max_errchar.chars[0], optarg, MB_CUR_MAX);
+                chars_set = true;
                 break;
             case 'E':
                 mbtowc(&min_errchar.chars[0], optarg, MB_CUR_MAX);
+                chars_set = true;
                 break;
             case 'C': {
                 // Check if it's a predefined color scheme
@@ -1229,7 +1248,13 @@ int main(int argc, char *argv[]) {
     if (hardmax <= hardmin)
         hardmax = FLT_MAX;
 
-    // braille/block need wide glyphs; aa is 7-bit ASCII so it works on dumb terminals.
+    // Plot characters only exist in ASCII mode, so asking for one selects it,
+    // unless a drawing mode was also given explicitly.
+    if (chars_set && ! mode_set)
+        braille = block = 0;
+
+    // braille/block need wide glyphs, so fall back to ASCII mode without them.
+    // aa is 7-bit ASCII so it works on dumb terminals.
     if (MB_CUR_MAX <= 1)
         braille = block = 0;
 

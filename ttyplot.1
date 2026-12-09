@@ -1,4 +1,4 @@
-.Dd June 23, 2026
+.Dd December 8, 2026
 .Dt TTYPLOT 1
 .Os
 .Sh NAME
@@ -6,7 +6,7 @@
 .Nd realtime terminal plotting utility
 .Sh SYNOPSIS
 .Nm
-.Op Fl 2bBfr
+.Op Fl 2abBfr
 .Op Fl c Ar plotchar
 .Op Fl e Ar errcharmax
 .Op Fl E Ar errcharmin
@@ -35,26 +35,30 @@ etc.,
 and plots in text mode on a terminal in real time.
 .Pp
 Supports rate calculation for counters and up to two graphs
-on a single display, using reverse video for the second line
-or, experimentally, braille or block element line drawing in color.
+on a single display.
+By default it draws braille lines, the second line in a second color.
+Block elements and classic ASCII bars are also available.
 .Pp
 The following options are supported:
 .Bl -tag -width Ds
 .It Fl 2
-Read two values and draw two plots, the second in reverse video.
+Read two values and draw two plots, the second in a second color
+.Pq in reverse video with Fl a .
+.It Fl a
+ASCII mode: draw classic bars instead of lines,
+the second plot in reverse video.
 .It Fl b
-.Pq Experimental
-Use braille line drawing instead of block/reverse-video bars.
+Use braille line drawing.
+This is the default.
 With
 .Fl 2 ,
-the two lines are distinguished by color rather than reverse video.
-Requires a UTF-8 locale and a capable font, otherwise falls back.
+the two lines are distinguished by color.
+Requires a UTF-8 locale and a capable font, otherwise falls back to
+.Fl a .
 .It Fl B
-.Pq Experimental
 Use block element (quadrant) line drawing, like
 .Fl b .
 .It Fl f
-.Pq Experimental
 Fill the area under the line in braille or block mode
 .Pq line 1 .
 .It Fl A
@@ -80,18 +84,24 @@ Use
 for the plot line, e.g.
 .Ql @ # % \&.
 etc.
+Implies
+.Fl a .
 .It Fl e Ar errcharmax
 Use
 .Ar errcharmax
 for plot error line when value exceeds hardmax.
 Default:
 .Ql e .
+Implies
+.Fl a .
 .It Fl E Ar errcharmin
 Use
 .Ar errcharmin
 for plot error symbol, displayed when plot value is less than hardmin.
 Default:
 .Ql v .
+Implies
+.Fl a .
 .It Fl s Ar softmax
 Use
 .Ar softmax
@@ -260,12 +270,12 @@ ping 8.8.8.8 \\
  | ttyplot -t "ping to 8.8.8.8" -u ms
 .Ed
 .Pp
-The same ping plot, drawn with braille
-.Pq see Fl b :
+The same ping plot, drawn with classic ASCII bars
+.Pq see Fl a :
 .Bd -literal -offset indent
 ping 8.8.8.8 \\
  | sed -u 's/^.*time=//g; s/ ms//g' \\
- | ttyplot -b -t "ping to 8.8.8.8" -u ms
+ | ttyplot -a -t "ping to 8.8.8.8" -u ms
 .Ed
 .Pp
 The same ping plot, with custom colors for the line, axes, text

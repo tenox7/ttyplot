@@ -3,23 +3,24 @@ a realtime plotting utility for text mode consoles and terminals with data input
 
 takes data from standard input / unix pipeline, most commonly some tool like *ping, snmpget, netstat, ip link, ifconfig, sar, vmstat*, etc. and plots in text mode on a terminal in real time, for example a simple **ping**:
 
-![ttyplot ping](ttyplot-ping.png)
+![ttyplot ping](ttyplot-braille.png)
 
 &nbsp;
 &nbsp;
 
 
-supports rate calculation for counters and up to two graphs on a single display using reverse video for second line, for example **snmpget**, **ip link**, **rrdtool**, etc:
+supports rate calculation for counters and up to two graphs on a single display, for example **snmpget**, **ip link**, **rrdtool**, etc:
 
-![ttyplot snmp](ttyplot-snmp.png)
-
+![ttyplot two lines](ttyplot-braille-2.png)
 
 &nbsp;
 &nbsp;
 
-experimental braille and block element support:
+block elements (`-B`) with fill (`-f`) and colors (`-C`):
 
-![braille support](braille.png)
+![ttyplot block elements](ttyplot-block.png)
+
+classic ASCII bars are still there with `-a`, see [legacy](https://github.com/tenox7/ttyplot/tree/legacy) for screenshots
 
 &nbsp;
 &nbsp;
@@ -238,19 +239,20 @@ This example sets color 2 (green) for the plot line, color 3 (yellow) for the ax
 ## flags
 
 ```
-  ttyplot [-2] [-b] [-B] [-f] [-r] [-c plotchar] [-s scale] [-m max] [-M min] [-t title] [-u unit]
+  ttyplot [-2] [-a|-b|-B] [-f] [-r] [-c plotchar] [-s scale] [-m max] [-M min] [-t title] [-u unit]
   ttyplot -h
   ttyplot -v
 
-  -2 read two values and draw two plots, the second one is in reverse video
-  -b (experimental) braille line drawing mode, two lines in color
-  -B (experimental) block elements drawing mode (quadrants), like -b
-  -f (experimental) fill area under braille/block line 1
+  -2 read two values and draw two plots, the second one in a second color (reverse video with -a)
+  -b braille line drawing mode (default)
+  -B block elements drawing mode (quadrants), like -b
+  -a ASCII mode: classic bars, the second plot in reverse video
+  -f fill area under braille/block line 1
   -A (experimental) aalib ASCII-art line mode, two lines in color (only if built with AA=1)
   -r rate of a counter (divide value by measured sample interval)
-  -c character to use for plot line, eg @ # % . etc
-  -e character to use for error line when value exceeds hardmax (default: e)
-  -E character to use for error symbol displayed when value is less than hardmin (default: v)
+  -c character to use for plot line, eg @ # % . etc (implies -a)
+  -e character to use for error line when value exceeds hardmax (default: e, implies -a)
+  -E character to use for error symbol displayed when value is less than hardmin (default: v, implies -a)
   -s initial scale of the plot (can go above if data input has larger value)
   -m maximum value, if exceeded draws error line (see -e), upper-limit of plot scale is fixed
   -M minimum value, if entered less than this, draws error symbol (see -E), lower-limit of the plot scale is fixed
@@ -278,15 +280,21 @@ This example sets color 2 (green) for the plot line, color 3 (yellow) for the ax
 &nbsp;
 
 
-## experimental: braille / block line drawing
+## drawing modes
 
-> **experimental** — this feature and its flags may still change
+| flag | mode |
+|---|---|
+| `-b` | braille lines, the default |
+| `-B` | quadrant block elements (`▖▗▘▙▚▛▜▝▞▟`) |
+| `-a` | classic ASCII bars, the second plot in reverse video |
 
-`-b` draws **braille** lines instead of block / reverse-video bars; `-B` does the same with **quadrant block elements** (`▖▗▘▙▚▛▜▝▞▟`). with `-2`: line 1 green, line 2 blue (no reverse video); `-f` fills under line 1; `-C n` sets line 1, `-C n/m` sets both. needs a UTF-8 locale and a capable font, else falls back.
+- braille and block: with `-2`, line 1 is green and line 2 is blue. `-f` fills under line 1. `-C n` sets line 1, `-C n/m` sets both.
+- braille and block need a UTF-8 locale and a capable font. Without them, ttyplot uses `-a`.
+- `-c`, `-e` and `-E` set the `-a` characters, so they select `-a`.
 
 ```
-ping 8.8.8.8 | sed -u 's/^.*time=//g; s/ ms//g' | ttyplot -b -t "ping to 8.8.8.8" -u ms
-vmstat -n 1 | perl -lane 'BEGIN{$|=1} print "@F[0,1]"' | ttyplot -b -2 -f -t "procs in R and D"
+vmstat -n 1 | perl -lane 'BEGIN{$|=1} print "@F[0,1]"' | ttyplot -2 -f -t "procs in R and D"
+ping 8.8.8.8 | sed -u 's/^.*time=//g; s/ ms//g' | ttyplot -a -t "ping to 8.8.8.8" -u ms
 ```
 
 

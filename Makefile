@@ -1,4 +1,4 @@
-VERSION    = 1.7.6
+VERSION    = 1.8.0
 DESTDIR   ?=
 PREFIX    ?= /usr/local
 MANPREFIX ?= $(PREFIX)/man
