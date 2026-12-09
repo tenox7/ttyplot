@@ -53,6 +53,9 @@
 
 #define T_RARR '>'
 #define T_UARR '^'
+// Axes in UTF-8 terminals: box drawing lines and arrows.
+#define U_UARR 0x2191  // U+2191 upwards arrow
+#define U_RARR 0x2192  // U+2192 rightwards arrow
 #ifdef NOACS
 #define T_HLINE '-'
 #define T_VLINE '|'
@@ -284,17 +287,41 @@ static void getminmax(int pw, double *values, double *min, double *max, double *
     *avg = tot / i;
 }
 
+// A cchar_t of one wide character in color pair pair.
+static void cc_pair(cchar_t *c, wchar_t ch, short pair) {
+    wchar_t w[2] = {ch, L'\0'};
+    setcchar(c, w, A_NORMAL, pair, NULL);
+}
+
 static void draw_axes(int h, int ph, int pw, double max, double min, char *unit) {
     // Apply axes color if specified
     if (colors[AXES_COLOR] != -1)
         attron(COLOR_PAIR(AXES_COLOR + 1));
 
-    // Draw axes
-    mvhline(h - 3, 2, T_HLINE, pw);
-    mvvline(2, 2, T_VLINE, ph);
-    mvaddch(h - 3, 2 + pw, T_RARR);
-    mvaddch(1, 2, T_UARR);
-    mvaddch(h - 3, 2, T_LLCR);
+    // Draw axes: with Unicode in UTF-8 terminals, else ACS (or ASCII) lines.
+#ifndef NOACS
+    if (MB_CUR_MAX > 1 && ! aa) {
+        short pair = (colors[AXES_COLOR] != -1) ? AXES_COLOR + 1 : 0;
+        cchar_t hl, vl, ll, ra, ua;
+        cc_pair(&hl, 0x2500, pair);  // ─
+        cc_pair(&vl, 0x2502, pair);  // │
+        cc_pair(&ll, 0x2514, pair);  // └
+        cc_pair(&ra, U_RARR, pair);
+        cc_pair(&ua, U_UARR, pair);
+        mvhline_set(h - 3, 2, &hl, pw);
+        mvvline_set(2, 2, &vl, ph);
+        mvadd_wch(h - 3, 2 + pw, &ra);
+        mvadd_wch(1, 2, &ua);
+        mvadd_wch(h - 3, 2, &ll);
+    } else
+#endif
+    {
+        mvhline(h - 3, 2, T_HLINE, pw);
+        mvvline(2, 2, T_VLINE, ph);
+        mvaddch(h - 3, 2 + pw, T_RARR);
+        mvaddch(1, 2, T_UARR);
+        mvaddch(h - 3, 2, T_LLCR);
+    }
 
     if (colors[AXES_COLOR] != -1)
         attroff(COLOR_PAIR(AXES_COLOR + 1));
@@ -332,8 +359,7 @@ static void draw_axes(int h, int ph, int pw, double max, double min, char *unit)
 // cchar_t is opaque in X/Open curses (NetBSD has no .attr or .chars), so build
 // and change it only through setcchar() and getcchar().
 static void cc_init(cchar_t *c, wchar_t ch) {
-    wchar_t w[2] = {ch, L'\0'};
-    setcchar(c, w, A_NORMAL, 0, NULL);
+    cc_pair(c, ch, 0);
 }
 
 // A copy of src with extra attributes and a color pair.
