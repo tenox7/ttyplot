@@ -7,8 +7,10 @@
 //
 
 // This is needed on FreeBSD, OpenBSD, and macOS to get the ncurses
-// widechar API, and pkg-config fails to define it.
-#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__)
+// widechar API, and pkg-config fails to define it. NetBSD: a strict
+// _XOPEN_SOURCE would hide optreset.
+#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || \
+    defined(__NetBSD__)
 #define _XOPEN_SOURCE_EXTENDED
 #else
 // This is needed for musl libc
@@ -327,47 +329,45 @@ static void draw_axes(int h, int ph, int pw, double max, double min, char *unit)
         attroff(COLOR_PAIR(TEXT_COLOR + 1));
 }
 
-static void draw_line(int x, int ph, int l1, int l2, cchar_t *c1, cchar_t *c2,
-                      cchar_t *hce, cchar_t *lce, int zero_pos, double v1, double v2,
-                      int has_v2) {
-    static cchar_t space = {.attr = A_REVERSE, .chars = {' ', '\0'}};
-    cchar_t c1r = *c1, c2r = *c2;
-    c1r.attr |= A_REVERSE;
-    c2r.attr |= A_REVERSE;
+// cchar_t is opaque in X/Open curses (NetBSD has no .attr or .chars), so build
+// and change it only through setcchar() and getcchar().
+static void cc_init(cchar_t *c, wchar_t ch) {
+    wchar_t w[2] = {ch, L'\0'};
+    setcchar(c, w, A_NORMAL, 0, NULL);
+}
 
-    // Apply appropriate colors based on character type
-    if (c1 == hce && colors[MAX_ERROR_COLOR] != -1) {
-        // Max error indicator
-        c1->attr |= COLOR_PAIR(MAX_ERROR_COLOR + 1);
-        c1r.attr |= COLOR_PAIR(MAX_ERROR_COLOR + 1);
-    } else if (c1 == lce && colors[MIN_ERROR_COLOR] != -1) {
-        // Min error indicator
-        c1->attr |= COLOR_PAIR(MIN_ERROR_COLOR + 1);
-        c1r.attr |= COLOR_PAIR(MIN_ERROR_COLOR + 1);
-    } else if (colors[LINE_COLOR] != -1) {
-        // Normal plot line
-        c1->attr |= COLOR_PAIR(LINE_COLOR + 1);
-        c1r.attr |= COLOR_PAIR(LINE_COLOR + 1);
-    }
+// A copy of src with extra attributes and a color pair.
+static cchar_t cc_with(const cchar_t *src, attr_t add, short pair) {
+    wchar_t w[CCHARW_MAX + 1] = {0};
+    attr_t attr;
+    short old_pair;
+    cchar_t out;
+    getcchar(src, w, &attr, &old_pair, NULL);
+    setcchar(&out, w, attr | add, pair, NULL);
+    return out;
+}
 
-    if (c2 == hce && colors[MAX_ERROR_COLOR] != -1) {
-        // Max error indicator
-        c2->attr |= COLOR_PAIR(MAX_ERROR_COLOR + 1);
-        c2r.attr |= COLOR_PAIR(MAX_ERROR_COLOR + 1);
-    } else if (c2 == lce && colors[MIN_ERROR_COLOR] != -1) {
-        // Min error indicator
-        c2->attr |= COLOR_PAIR(MIN_ERROR_COLOR + 1);
-        c2r.attr |= COLOR_PAIR(MIN_ERROR_COLOR + 1);
-    } else if (colors[LINE_COLOR] != -1) {
-        // Normal plot line
-        c2->attr |= COLOR_PAIR(LINE_COLOR + 1);
-        c2r.attr |= COLOR_PAIR(LINE_COLOR + 1);
-    }
+// The color pair for a plot glyph: error glyphs get their own colors.
+static short glyph_pair(const cchar_t *c, const cchar_t *hce, const cchar_t *lce) {
+    if (c == hce && colors[MAX_ERROR_COLOR] != -1)
+        return MAX_ERROR_COLOR + 1;
+    if (c == lce && colors[MIN_ERROR_COLOR] != -1)
+        return MIN_ERROR_COLOR + 1;
+    if (colors[LINE_COLOR] != -1)
+        return LINE_COLOR + 1;
+    return 0;
+}
 
-    // Space always uses plot line color
-    if (colors[LINE_COLOR] != -1) {
-        space.attr |= COLOR_PAIR(LINE_COLOR + 1);
-    }
+static void draw_line(int x, int ph, int l1, int l2, const cchar_t *g1,
+                      const cchar_t *g2, const cchar_t *hce, const cchar_t *lce,
+                      int zero_pos, double v1, double v2, int has_v2) {
+    cchar_t blank;
+    cc_init(&blank, L' ');
+    // line 1 as is, line 2 in reverse video, space (line 2 above line 1) in reverse
+    cchar_t l1c = cc_with(g1, A_NORMAL, glyph_pair(g1, hce, lce));
+    cchar_t c2r = cc_with(g2, A_REVERSE, glyph_pair(g2, hce, lce));
+    cchar_t space = cc_with(&blank, A_REVERSE, glyph_pair(&blank, hce, lce));
+    const cchar_t *c1 = &l1c, *c2 = g2;
 
     // Handle drawing based on whether values are positive or negative
     if (zero_pos > 0) {  // We have negative values
@@ -446,26 +446,11 @@ static void draw_line(int x, int ph, int l1, int l2, cchar_t *c1, cchar_t *c2,
             mvvline_set(ph + 1 - l2, x, &c2r, l2);
         }
     }
-
-    // Reset all color attributes (COLOR_PAIR indexes are LINE_COLOR+1 through
-    // MIN_ERROR_COLOR+1)
-    const attr_t color_mask = COLOR_PAIR(LINE_COLOR + 1) |
-                              COLOR_PAIR(MAX_ERROR_COLOR + 1) |
-                              COLOR_PAIR(MIN_ERROR_COLOR + 1);
-
-    c1->attr &= ~color_mask;
-    c2->attr &= ~color_mask;
-    c1r.attr &= ~color_mask;
-    c2r.attr &= ~color_mask;
-
-    if (colors[LINE_COLOR] != -1) {
-        space.attr &= ~COLOR_PAIR(LINE_COLOR + 1);
-    }
 }
 
 static void plot_values(int ph, int pw, double *v1, double *v2, double max, double min,
-                        int n, cchar_t *pc, cchar_t *hce, cchar_t *lce, double hardmax,
-                        double hardmin) {
+                        int n, const cchar_t *pc, const cchar_t *hce,
+                        const cchar_t *lce, double hardmax, double hardmin) {
     const int first_col = 3;
     int i = (n + 1) % pw;
     int x;
@@ -1159,6 +1144,13 @@ static void init_gradient(int color) {
     grad_steps = GRAD_STEPS;
 }
 
+// The first character of optarg, as a wide character.
+static wchar_t optarg_wchar(void) {
+    wchar_t w = L'\0';
+    mbtowc(&w, optarg, MB_CUR_MAX);
+    return w;
+}
+
 int main(int argc, char *argv[]) {
     int i;
     bool stdin_is_open = true;
@@ -1182,11 +1174,11 @@ int main(int argc, char *argv[]) {
 
     setlocale(LC_ALL, "");
     if (MB_CUR_MAX > 1)              // if non-ASCII characters are supported:
-        plotchar.chars[0] = 0x2502;  // U+2502 box drawings light vertical
+        cc_init(&plotchar, 0x2502);  // U+2502 box drawings light vertical
     else
-        plotchar.chars[0] = '|';  // U+007C vertical line
-    max_errchar.chars[0] = 'e';
-    min_errchar.chars[0] = 'v';
+        cc_init(&plotchar, L'|');  // U+007C vertical line
+    cc_init(&max_errchar, L'e');
+    cc_init(&min_errchar, L'v');
 
     cached_opterr = opterr;
     opterr = 0;
@@ -1267,15 +1259,15 @@ int main(int argc, char *argv[]) {
                 braille_fill = 1;
                 break;
             case 'c':
-                mbtowc(&plotchar.chars[0], optarg, MB_CUR_MAX);
+                cc_init(&plotchar, optarg_wchar());
                 chars_set = true;
                 break;
             case 'e':
-                mbtowc(&max_errchar.chars[0], optarg, MB_CUR_MAX);
+                cc_init(&max_errchar, optarg_wchar());
                 chars_set = true;
                 break;
             case 'E':
-                mbtowc(&min_errchar.chars[0], optarg, MB_CUR_MAX);
+                cc_init(&min_errchar, optarg_wchar());
                 chars_set = true;
                 break;
             case 'C': {
