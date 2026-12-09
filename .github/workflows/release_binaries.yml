@@ -2,6 +2,8 @@
 
 # Cross build ttyplot with zig (crossbuild.sh) and attach the binaries to the
 # GitHub release. This is separate from the Makefile and the distro packages.
+# The macOS binaries go up unsigned: then sign and notarize them on a Mac with
+# ./crossbuild.sh sign TAG, which replaces them on the release.
 name: Release binaries
 
 on:

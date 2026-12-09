@@ -2,3 +2,4 @@ stresstest
 ttyplot
 /build-zig/
 /dist/
+.env

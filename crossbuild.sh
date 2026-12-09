@@ -6,7 +6,14 @@
 #   ./crossbuild.sh [build]        build all targets into dist/
 #   ./crossbuild.sh <target>...    build some targets (see: list)
 #   ./crossbuild.sh test [target]  run the binaries' -v: Linux in docker+qemu, macOS here
+#   ./crossbuild.sh sign [tag]     sign and notarize the macOS binaries: of dist/, or
+#                                  of release tag, which then get replaced on it
 #   ./crossbuild.sh list | clean
+#
+# sign needs DEV_ID and NOTARY_PROFILE in .env (see .env.example; git ignores
+# .env), the Developer ID in the keychain, a notarytool keychain profile, and
+# gh for a tag. The release workflow uploads unsigned macOS binaries; then run
+# sign with the tag on a Mac.
 #
 # curses is linked statically everywhere except macOS, which has no static
 # ncurses (its system libncurses is on every Mac). Linux is fully static (musl).
@@ -209,13 +216,79 @@ cmd_test() {
   rm -f "$draw"
 }
 
+# The value of KEY in .env: KEY := value (as Makefiles read it) or KEY=value.
+conf() {
+  [ -f "$ROOT/.env" ] || return 0
+  sed -n "s/^[[:space:]]*$1[[:space:]]*:\{0,1\}=[[:space:]]*//p" "$ROOT/.env" |
+    tail -1 | sed 's/[[:space:]]*$//; s/^"\(.*\)"$/\1/'
+}
+
+# Sign the macOS binaries with the Developer ID (hardened runtime, timestamp),
+# have Apple notarize them and check that each one is in the ticket. A bare
+# binary can't be stapled: Gatekeeper looks its ticket up online.
+cmd_sign() {
+  local tag=${1:-} dev prof dir want t f v n=0 id st k h
+  [ "$(uname)" = Darwin ] || { echo "sign: needs macOS" >&2; exit 1; }
+  dev=${DEV_ID:-$(conf DEV_ID)}; prof=${NOTARY_PROFILE:-$(conf NOTARY_PROFILE)}
+  [ -n "$dev" ] && [ -n "$prof" ] ||
+    { echo "sign: no DEV_ID or NOTARY_PROFILE: copy .env.example to .env and fill it in" >&2; exit 1; }
+  security find-identity -v -p codesigning | grep -qF "\"$dev\"" ||
+    { echo "sign: the DEV_ID identity is not in the keychain" >&2; exit 1; }
+  t=$(mktemp -d); trap "rm -rf '$t'" EXIT   # expanded now: t is local
+  if [ -n "$tag" ]; then
+    dir=$t/ttyplot-$tag; want=$tag
+    (cd "$ROOT" && gh release download "$tag" -p 'ttyplot-macos-*' -D "$dir")
+    chmod +x "$dir"/ttyplot-macos-*
+  else
+    dir=$t/ttyplot-$VERSION; want=$VERSION
+    mkdir -p "$dir"; cp "$DIST"/ttyplot-macos-* "$dir"/
+  fi
+  for f in "$dir"/ttyplot-macos-*; do
+    v=$("$f" -v)   # x86_64 runs in Rosetta
+    [ "$v" = "ttyplot $want" ] || { echo "sign: ${f##*/} says '$v', not ttyplot $want" >&2; exit 1; }
+    codesign -f -s "$dev" -o runtime --timestamp "$f" 2> "$t/err" || { cat "$t/err" >&2; exit 1; }
+    codesign --verify --strict "$f"
+    n=$((n + 1))
+  done
+  echo "sign: $n binaries with the Developer ID"
+  ditto -c -k --keepParent "$dir" "$t/mac.zip"
+  xcrun notarytool submit "$t/mac.zip" --keychain-profile "$prof" \
+    --wait --timeout 2h --output-format json > "$t/n.json" 2> "$t/n.err" || true
+  id=$(plutil -extract id raw -o - "$t/n.json" 2>/dev/null) || id=
+  st=$(plutil -extract status raw -o - "$t/n.json" 2>/dev/null) || st=
+  echo "notarize: ${st:-no answer} $id"
+  if [ "$st" != Accepted ]; then
+    cat "$t/n.err" "$t/n.json" >&2
+    [ -z "$id" ] || xcrun notarytool log "$id" --keychain-profile "$prof" >&2 || true
+    exit 1
+  fi
+  xcrun notarytool log "$id" --keychain-profile "$prof" "$t/log.json" > /dev/null
+  k=$(plutil -extract ticketContents raw -o - "$t/log.json")
+  while [ "$k" -gt 0 ]; do
+    k=$((k - 1)); plutil -extract "ticketContents.$k.cdhash" raw -o - "$t/log.json"
+  done > "$t/ticket"
+  for f in "$dir"/ttyplot-macos-*; do
+    h=$(codesign -dvvv "$f" 2>&1 | sed -n 's/^CDHash=//p')
+    grep -qx "$h" "$t/ticket" || { echo "sign: ${f##*/} is not in the ticket" >&2; exit 1; }
+  done
+  echo "notarize: all $n binaries are in the ticket"
+  if [ -n "$tag" ]; then
+    (cd "$ROOT" && gh release upload "$tag" "$dir"/ttyplot-macos-* --clobber)
+    echo "sign: replaced the macOS binaries of release $tag"
+  else
+    cp "$dir"/ttyplot-macos-* "$DIST"/
+    echo "sign: signed the macOS binaries in $DIST"
+  fi
+}
+
 cmd=${1:-build}
 case "$cmd" in
   build)          shift || true; cmd_build "$@" ;;
   test)           shift; cmd_test "$@" ;;
+  sign)           shift; cmd_sign "$@" ;;
   list)           each_target | awk '{print $1}' ;;
   clean)          rm -rf "$BUILD"; rm -f "$DIST"/ttyplot-*; echo "cleaned $BUILD and $DIST/ttyplot-*" ;;
   */*)            cmd_build "$@" ;;
-  -h|--help|help) sed -n '2,16p' "$0" ;;
-  *)              echo "usage: $0 [build|test|list|clean|<target>...]"; exit 1 ;;
+  -h|--help|help) sed -n '2,23p' "$0" ;;
+  *)              echo "usage: $0 [build|test|sign|list|clean|<target>...]"; exit 1 ;;
 esac
