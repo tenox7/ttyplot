@@ -81,6 +81,8 @@
 
 #define PAIR_BR1 8
 #define PAIR_BR2 9
+#define PAIR_GRAD 10  // -g: GRAD_STEPS pairs, dimmest first
+#define GRAD_STEPS 5  // the xterm 256-color cube has 5 non-zero levels a channel
 
 // Define color element indices
 enum ColorElement {
@@ -115,7 +117,10 @@ static bool fake_clock = false;
 static int braille = 1;  // default mode; -a selects classic ASCII bars
 static int braille_fill = 0;
 static int block = 0;
-static int aa = 0;  // only settable when compiled with -DAALIB (see optstring)
+static int aa = 0;          // only settable when compiled with -DAALIB (see optstring)
+static int gradient = 0;    // -g asked for
+static int grad_steps = 0;  // -g in use: 256 colors and braille/block mode
+static int light_bg = -1;   // -1 unknown, 0 dark, 1 light (from -C or COLORFGBG)
 static char *errstr = NULL;
 static bool redraw_needed = false;
 // Array of colors for different elements, -1 means no color specified
@@ -126,7 +131,7 @@ static const char *verstring = "https://github.com/tenox7/ttyplot " VERSION_STR;
 static void usage(void) {
     printf(
         "Usage:\n"
-        "  ttyplot [-2] [-a|-b|-B] [-f] [-r] [-c plotchar] [-s scale] [-m max]\n"
+        "  ttyplot [-2] [-a|-b|-B] [-f] [-g] [-r] [-c plotchar] [-s scale] [-m max]\n"
         "          [-M min] [-t title] [-u unit]\n"
         "  ttyplot -h\n"
         "  ttyplot -v\n"
@@ -137,6 +142,9 @@ static void usage(void) {
         "  -B block elements drawing mode (quadrants), like -b\n"
         "  -a ASCII mode: classic bars, the second plot in reverse video\n"
         "  -f fill area under the line in braille/block mode (line 1)\n"
+        "  -g gradient: color braille/block line 1 by height, full color at the top,\n"
+        "     fading to the background below (light with -C light1/2, needs 256 "
+        "colors)\n"
 #ifdef AALIB
         "  -A (experimental) aalib ASCII-art line mode, two lines in color (-f fills "
         "line 1)\n"
@@ -155,14 +163,15 @@ static void usage(void) {
         "lower-limit of the plot scale is fixed\n"
         "  -t title of the plot\n"
         "  -u unit displayed beside vertical bar\n"
-        "  -C color[/line2][,axes,text,title,max_err,min_err]  set colors (0-7):\n"
+        "  -C color[/line2][,axes,text,title,max_err,min_err]  set colors (0-255):\n"
         "     First value: plot line color\n"
         "     Second value: axes color (optional)\n"
         "     Third value: text color (optional)\n"
         "     Fourth value: title color (optional)\n"
         "     Fifth value: max error indicator color (optional)\n"
         "     Sixth value: min error indicator color (optional)\n"
-        "     Example: -C 1,2,3,4,5,6 or -C 1,2 or -C 1\n"
+        "     Example: -C 1,2,3,4,5,6 or -C 1,2 or -C 1 or -C 208\n"
+        "     0-7 are the terminal colors, 8-255 need a 256-color terminal\n"
         "     Predefined color schemes:\n"
         "       -C dark1    Red-green lines for dark terminals\n"
         "       -C dark2    Blue-yellow lines for dark terminals\n"
@@ -185,6 +194,7 @@ static void version(void) {
 static void set_color_scheme(const char *scheme_name) {
     if (strcmp(scheme_name, "dark1") == 0) {
         // Red-green lines for dark terminals
+        light_bg = 0;
         colors[LINE_COLOR] = C_RED;         // Red for plot line
         line2color = C_GREEN;               // Green for second plot line
         colors[AXES_COLOR] = C_CYAN;        // Cyan for axes
@@ -194,6 +204,7 @@ static void set_color_scheme(const char *scheme_name) {
         colors[MIN_ERROR_COLOR] = C_GREEN;  // Green for min error
     } else if (strcmp(scheme_name, "dark2") == 0) {
         // Blue-yellow lines for dark terminals
+        light_bg = 0;
         colors[LINE_COLOR] = C_BLUE;          // Blue for plot line
         line2color = C_YELLOW;                // Yellow for second plot line
         colors[AXES_COLOR] = C_CYAN;          // Cyan for axes
@@ -203,6 +214,7 @@ static void set_color_scheme(const char *scheme_name) {
         colors[MIN_ERROR_COLOR] = C_MAGENTA;  // Magenta for min error
     } else if (strcmp(scheme_name, "light1") == 0) {
         // Green-blue-red scheme for light terminals
+        light_bg = 1;
         colors[LINE_COLOR] = C_GREEN;         // Green for plot line
         colors[AXES_COLOR] = C_BLUE;          // Blue for axes
         colors[TEXT_COLOR] = C_BLACK;         // Black for text
@@ -211,6 +223,7 @@ static void set_color_scheme(const char *scheme_name) {
         colors[MIN_ERROR_COLOR] = C_MAGENTA;  // Magenta for min error
     } else if (strcmp(scheme_name, "light2") == 0) {
         // Blue-green-yellow scheme for light terminals
+        light_bg = 1;
         colors[LINE_COLOR] = C_BLUE;          // Blue for plot line
         colors[AXES_COLOR] = C_GREEN;         // Green for axes
         colors[TEXT_COLOR] = C_BLACK;         // Black for text
@@ -590,7 +603,11 @@ static void plot_dots(int ph, int pw, double *v1, double *v2, double max, double
                 continue;
             wchar_t ws[2] = {glyphs ? glyphs[b] : (wchar_t)(0x2800 + b), 0};
             cchar_t cc;
-            short pair = (owner[r * pw + c] == 2) ? PAIR_BR2 : PAIR_BR1;
+            short pair = PAIR_BR1;
+            if (owner[r * pw + c] == 2)
+                pair = PAIR_BR2;
+            else if (grad_steps)  // -g: top row full color, bottom row dimmest
+                pair = PAIR_GRAD + (ph - 1 - r) * grad_steps / ph;
             setcchar(&cc, ws, A_NORMAL, pair, NULL);
             mvadd_wch(1 + r, first_col + c, &cc);
         }
@@ -1075,11 +1092,78 @@ static int wait_for_events(int signal_read_fd, int tty, bool stdin_is_open,
     return EVENT_UNKNOWN;
 }
 
+// A color as levels 0-5 of the xterm 256-color cube (16 + 36r + 6g + b).
+// ANSI colors 0-15 have bit 0 red, bit 1 green, bit 2 blue; 232-255 are grays.
+static void color_to_cube(int c, int ch[3]) {
+    if (c < 16) {
+        for (int i = 0; i < 3; i++)
+            ch[i] = ((c & 7) >> i & 1) ? 5 : 0;
+    } else if (c < 232) {
+        ch[0] = (c - 16) / 36;
+        ch[1] = (c - 16) / 6 % 6;
+        ch[2] = (c - 16) % 6;
+    } else {
+        int v = 8 + 10 * (c - 232);  // nearest of the levels 0 95 135 175 215 255
+        int l = (v < 48) ? 0 : (v < 115) ? 1 : (v - 115) / 40 + 2;
+        ch[0] = ch[1] = ch[2] = (l > 5) ? 5 : l;
+    }
+}
+
+// Colors 8-255 on a terminal with fewer colors: use the nearest of the 8 ANSI colors.
+static int fit_color(int c) {
+    int ch[3];
+    if (c < COLORS)
+        return c;
+    color_to_cube(c, ch);
+    return (ch[0] >= 3) | (ch[1] >= 3) << 1 | (ch[2] >= 3) << 2;
+}
+
+// -g: GRAD_STEPS color pairs from the background toward the line color: in the
+// 256-color cube, or in the gray ramp 232-255 for grays.
+static void init_gradient(int color) {
+    int to[3];
+    if (light_bg == -1) {
+        // Some terminals say "fg;bg" in COLORFGBG, bg 7 or 15 means light.
+        const char *fgbg = getenv("COLORFGBG");
+        const char *last = fgbg ? strrchr(fgbg, ';') : NULL;
+        int bg = last ? atoi(last + 1) : -1;
+        light_bg = (bg == 7 || bg == 15);
+    }
+    const int from = light_bg ? 5 : 0;
+    color_to_cube(color, to);
+    int far = 0;  // the channel that changes most
+    for (int i = 1; i < 3; i++)
+        if (abs(to[i] - from) > abs(to[far] - from))
+            far = i;
+
+    for (int k = 1; k <= GRAD_STEPS; k++) {
+        int c, ch[3];
+        if (color >= 232) {
+            const int bg = light_bg ? 255 : 232;
+            c = bg + (color - bg) * k / GRAD_STEPS;
+        } else {
+            for (int i = 0; i < 3; i++) {
+                int d = to[i] - from;
+                int m = (2 * abs(d) * k + GRAD_STEPS) / (2 * GRAD_STEPS);  // rounded
+                ch[i] = from + (d < 0 ? -m : m);
+            }
+            // never the background itself, it would be invisible
+            if (ch[0] == from && ch[1] == from && ch[2] == from && to[far] != from)
+                ch[far] += (to[far] > from) ? 1 : -1;
+            c = 16 + 36 * ch[0] + 6 * ch[1] + ch[2];
+            if (k == GRAD_STEPS && color >= 16)
+                c = color;
+        }
+        init_pair(PAIR_GRAD + k - 1, c, -1);
+    }
+    grad_steps = GRAD_STEPS;
+}
+
 int main(int argc, char *argv[]) {
     int i;
     bool stdin_is_open = true;
     int cached_opterr;
-    const char *optstring = "2abBf" AA_OPT "rc:e:E:s:S:m:M:t:u:vhC:";
+    const char *optstring = "2abBfg" AA_OPT "rc:e:E:s:S:m:M:t:u:vhC:";
     int show_ver;
     int show_usage;
     bool mode_set = false;   // -a, -b, -B or -A given
@@ -1176,6 +1260,9 @@ int main(int argc, char *argv[]) {
                 mode_set = true;
                 break;
 #endif
+            case 'g':
+                gradient = 1;
+                break;
             case 'f':
                 braille_fill = 1;
                 break;
@@ -1292,7 +1379,7 @@ int main(int argc, char *argv[]) {
 
         for (int i = 0; i < NUM_COLOR_ELEMENTS; i++) {
             if (colors[i] != -1) {
-                init_pair(i + 1, colors[i], -1);  // -1 for default background
+                init_pair(i + 1, fit_color(colors[i]), -1);  // -1: default background
             }
         }
 
@@ -1301,8 +1388,10 @@ int main(int argc, char *argv[]) {
             int br2 = (line2color != -1) ? line2color
                       : (br1 == C_BLUE)  ? C_GREEN
                                          : C_BLUE;
-            init_pair(PAIR_BR1, br1, -1);
-            init_pair(PAIR_BR2, br2, -1);
+            init_pair(PAIR_BR1, fit_color(br1), -1);
+            init_pair(PAIR_BR2, fit_color(br2), -1);
+            if (gradient && COLORS >= 256 && COLOR_PAIRS > PAIR_GRAD + GRAD_STEPS)
+                init_gradient(br1);
         }
     }
 

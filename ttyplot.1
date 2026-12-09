@@ -6,7 +6,7 @@
 .Nd realtime terminal plotting utility
 .Sh SYNOPSIS
 .Nm
-.Op Fl 2abBfr
+.Op Fl 2abBfgr
 .Op Fl c Ar plotchar
 .Op Fl e Ar errcharmax
 .Op Fl E Ar errcharmin
@@ -61,6 +61,24 @@ Use block element (quadrant) line drawing, like
 .It Fl f
 Fill the area under the line in braille or block mode
 .Pq line 1 .
+.It Fl g
+Gradient: color line 1 in braille or block mode by height.
+The top of the scale gets the full line color, lower rows fade to the
+background.
+Set the top with
+.Fl s
+or
+.Fl m .
+The background is dark, or light with
+.Fl C Ar light1 ,
+.Fl C Ar light2
+or a
+.Ev COLORFGBG
+background of 7 or 15.
+Use
+.Ql Fl C Ar light1 Fl C Ar 1
+for a light background with your own color.
+Needs a terminal with 256 colors, otherwise the line color is used.
 .It Fl A
 .Pq Experimental
 Render the plot as
@@ -138,7 +156,7 @@ Set colors for plot elements.
 .Ar colorspec
 is either a predefined scheme name or a comma-separated list of
 color numbers
-.Pq Ar 0-7 :
+.Pq Ar 0-255 :
 .Ar plotchar Ns Op / Ns Ar line2 ,
 .Ar axes ,
 .Ar text ,
@@ -172,6 +190,9 @@ magenta,
 cyan and
 .Ar 7
 white.
+Colors 8 to 255 are the 256-color palette, for example
+.Ar 208
+orange; on a terminal with fewer colors the nearest of 0 to 7 is used.
 Alternatively,
 .Ar colorspec
 may name a predefined scheme:

@@ -16,7 +16,7 @@ supports rate calculation for counters and up to two graphs on a single display,
 &nbsp;
 &nbsp;
 
-block elements (`-B`) with fill (`-f`) and colors (`-C`):
+block elements (`-B`) with fill (`-f`), gradient (`-g`) and colors (`-C`):
 
 ![ttyplot block elements](ttyplot-block.png)
 
@@ -239,7 +239,7 @@ This example sets color 2 (green) for the plot line, color 3 (yellow) for the ax
 ## flags
 
 ```
-  ttyplot [-2] [-a|-b|-B] [-f] [-r] [-c plotchar] [-s scale] [-m max] [-M min] [-t title] [-u unit]
+  ttyplot [-2] [-a|-b|-B] [-f] [-g] [-r] [-c plotchar] [-s scale] [-m max] [-M min] [-t title] [-u unit]
   ttyplot -h
   ttyplot -v
 
@@ -248,6 +248,7 @@ This example sets color 2 (green) for the plot line, color 3 (yellow) for the ax
   -B block elements drawing mode (quadrants), like -b
   -a ASCII mode: classic bars, the second plot in reverse video
   -f fill area under braille/block line 1
+  -g gradient: color braille/block line 1 by height, fading to the background (light with -C light1/2, needs 256 colors)
   -A (experimental) aalib ASCII-art line mode, two lines in color (only if built with AA=1)
   -r rate of a counter (divide value by measured sample interval)
   -c character to use for plot line, eg @ # % . etc (implies -a)
@@ -258,7 +259,7 @@ This example sets color 2 (green) for the plot line, color 3 (yellow) for the ax
   -M minimum value, if entered less than this, draws error symbol (see -E), lower-limit of the plot scale is fixed
   -t title of the plot
   -u unit displayed beside vertical bar
-  -C color[,axes,text,title,max_err,min_err]  set colors (0-7) for elements:
+  -C color[,axes,text,title,max_err,min_err]  set colors (0-255) for elements:
      First value: plot line color
      Second value: axes color (optional)
      Third value: text color (optional)
@@ -272,6 +273,7 @@ This example sets color 2 (green) for the plot line, color 3 (yellow) for the ax
        -C light1   Green-blue-red scheme for light terminals
        -C light2   Blue-green-yellow scheme for light terminals
      Colors: 0=black, 1=red, 2=green, 3=yellow, 4=blue, 5=magenta, 6=cyan, 7=white
+     8-255: 256-color palette, eg 208=orange (nearest of 0-7 on 8-color terminals)
   -v print the current version and exit
   -h print this help message and exit
 ```
@@ -289,6 +291,8 @@ This example sets color 2 (green) for the plot line, color 3 (yellow) for the ax
 | `-a` | classic ASCII bars, the second plot in reverse video |
 
 - braille and block: with `-2`, line 1 is green and line 2 is blue. `-f` fills under line 1. `-C n` sets line 1, `-C n/m` sets both.
+- `-g` colors line 1 by height: full color at the top of the scale, fading to the background below. Set the top with `-s` or `-m`.
+- `-g` fades to black, or to white with `-C light1`, `-C light2` or a light `COLORFGBG`. Use `-C light1 -C 1` for your own color. It needs 256 colors.
 - braille and block need a UTF-8 locale and a capable font. Without them, ttyplot uses `-a`.
 - `-c`, `-e` and `-E` set the `-a` characters, so they select `-a`.
 
