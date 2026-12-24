@@ -153,8 +153,15 @@ ping 8.8.8.8 | sed -u 's/^.*time=//g; s/ ms//g' | ttyplot -t "ping to 8.8.8.8" -
 
 ### bitcoin price chart using curl and jq
 ```
-{ while true; do curl -sL https://api.coindesk.com/v1/bpi/currentprice.json  | jq .bpi.USD.rate_float; sleep 600; done } | ttyplot -t "bitcoin price" -u usd
+curl -sN --rate 1/m "https://api.kraken.com/0/public/Ticker?pair=XBTUSD#[1-1000000]" | jq --unbuffered '.result.XXBTZUSD.c[0] | tonumber' | ttyplot -t "bitcoin price" -u usd
 ```
+
+### Nano (XNO) price chart using curl and jq
+```
+curl -sN --rate 1/m "https://api.kraken.com/0/public/Ticker?pair=NANOUSD#[1-1000000]" | jq --unbuffered '.result.NANOUSD.c[0] | tonumber' | ttyplot -t "XNO price" -u usd
+```
+
+`--rate` needs curl 7.84 or newer; the `#[1-1000000]` fragment only makes curl repeat the request, Kraken never sees it.
 
 ### stock price chart using curl and jq
 
